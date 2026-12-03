@@ -8,6 +8,7 @@ const mongoose = require("mongoose");
 const Story = require("./models/Story");
 const episodeRoutes = require("./routes/episodeRoutes");
 const authRoutes = require("./routes/authRoutes");
+const discussionRoutes = require("./routes/discussionRoutes");
 
 const { requireReader } = require("./middleware/readerAuth");
 
@@ -171,7 +172,7 @@ app.use("/api/auth", authRoutes);
 // =====================================
 // INITIAL STORY
 // =====================================
-
+app.use("/api/stories", discussionRoutes);
 const initialStory = {
   slug: "the-message",
   title: "THE MESSAGE",

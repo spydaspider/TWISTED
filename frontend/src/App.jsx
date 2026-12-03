@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 import Admin from "./Admin";
 import ReaderAccount from "./ReaderAccount";
+import DiscussionSection from "./DiscussionSection";
 
 const API_URL = "http://localhost:5000/api";
 
@@ -46,13 +47,8 @@ function getEpisodeStatus(story) {
 }
 
 function PublicApp() {
-  // All published episodes from every series.
   const [allStories, setAllStories] = useState([]);
-
-  // The series currently being read.
   const [selectedSeriesSlug, setSelectedSeriesSlug] = useState("");
-
-  // Episodes belonging only to the selected series.
   const [selectedSlug, setSelectedSlug] = useState("");
   const [story, setStory] = useState(null);
 
@@ -71,7 +67,6 @@ function PublicApp() {
   const [notice, setNotice] = useState("");
   const [listError, setListError] = useState("");
 
-  // Build a list of series from all published episodes.
   const seriesList = useMemo(() => {
     const grouped = new Map();
 
@@ -108,7 +103,6 @@ function PublicApp() {
     (series) => series.slug === selectedSeriesSlug
   );
 
-  // Only show episodes from the selected series in the episode selector.
   const stories = selectedSeries?.episodes || [];
 
   const runoffActive = story?.runoffStatus === "voting";
@@ -153,8 +147,6 @@ function PublicApp() {
   const alreadyVotedThisRound =
     hasVoted && votedRound === activeRound;
 
-  // Readers may select a choice before signing in.
-  // They must authenticate before submitting the vote.
   const canSelectChoice =
     authChecked &&
     !loading &&
@@ -242,7 +234,7 @@ function PublicApp() {
     };
   }, []);
 
-  // Load all published stories and episodes from every series.
+  // Load all published stories and episodes.
   useEffect(() => {
     let cancelled = false;
 
@@ -284,16 +276,12 @@ function PublicApp() {
         setListError("");
 
         if (uniqueEpisodes.length === 0) {
-          setListError(
-            "No published stories are available yet."
-          );
+          setListError("No published stories are available yet.");
           setSelectedSeriesSlug("");
           setSelectedSlug("");
           return;
         }
 
-        // Keep the reader on their current series if it still exists.
-        // Otherwise, select the first available series.
         const availableSeriesSlugs = new Set(
           uniqueEpisodes.map(getSeriesSlug)
         );
@@ -306,9 +294,7 @@ function PublicApp() {
             return currentSlug;
           }
 
-          const firstEpisode = uniqueEpisodes[0];
-
-          return getSeriesSlug(firstEpisode);
+          return getSeriesSlug(uniqueEpisodes[0]);
         });
       } catch (err) {
         if (!cancelled) {
@@ -321,7 +307,6 @@ function PublicApp() {
 
     loadPublishedStories();
 
-    // Check for newly published stories every 15 seconds.
     const intervalId = window.setInterval(
       loadPublishedStories,
       15000
@@ -333,8 +318,7 @@ function PublicApp() {
     };
   }, []);
 
-  // When the reader selects a different series,
-  // open its latest available episode.
+  // Select the latest episode when changing stories.
   useEffect(() => {
     if (!selectedSeriesSlug) return;
 
@@ -359,7 +343,7 @@ function PublicApp() {
     });
   }, [selectedSeriesSlug, allStories]);
 
-  // Load the reader's voting history for the selected episode.
+  // Load voting history for the selected episode.
   useEffect(() => {
     let cancelled = false;
 
@@ -400,8 +384,6 @@ function PublicApp() {
           (item) => item.story?.slug === selectedSlug
         );
 
-        // Prefer the vote in the currently active round.
-        // An original vote does not prevent a runoff vote.
         const matchingVote =
           episodeVotes.find((item) => item.round === activeRound) ||
           episodeVotes[0];
@@ -1154,6 +1136,17 @@ function PublicApp() {
             )}
           </aside>
         </div>
+
+        {/* Public discussions for the currently selected episode. */}
+        {selectedSlug && (
+          <DiscussionSection
+            key={selectedSlug}
+            episodeSlug={selectedSlug}
+            user={user}
+            authChecked={authChecked}
+            onLogin={() => setAuthOpen(true)}
+          />
+        )}
       </section>
 
       <section className="how-section" id="how-it-works">
