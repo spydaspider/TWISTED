@@ -65,9 +65,6 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-userSchema.index({ email: 1 }, { unique: true });
-userSchema.index({ username: 1 }, { unique: true });
-
 userSchema.statics.createPasswordCredentials = async function (password) {
   const salt = crypto.randomBytes(16).toString("hex");
   const derivedKey = await scryptAsync(password, salt, 64);

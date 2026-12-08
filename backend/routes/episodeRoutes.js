@@ -1100,6 +1100,7 @@ router.put(
 // POST /api/admin/episodes/:slug/publish
 // =====================================
 
+
 router.post(
   "/episodes/:slug/publish",
   requireAdmin,
@@ -1118,7 +1119,6 @@ router.post(
       }
 
       // Validate the draft before publishing.
-
       const validationError = validateEpisodeInput({
         title: draft.title,
         description: draft.description,
@@ -1164,7 +1164,8 @@ router.post(
 
       if (
         draft.seriesSlug !== expectedSeriesSlug ||
-        draft.episode !== Number(previousStory.episode || 1) + 1
+        draft.episode !==
+          Number(previousStory.episode || 1) + 1
       ) {
         return res.status(409).json({
           success: false,
@@ -1173,8 +1174,7 @@ router.post(
         });
       }
 
-      // Prevent a second episode with the same series number.
-
+      // Prevent duplicate published episodes.
       const duplicateEpisode = await Story.findOne({
         _id: { $ne: draft._id },
         seriesSlug: draft.seriesSlug,
@@ -1190,9 +1190,32 @@ router.post(
         });
       }
 
-      // Open a fresh voting round.
+      // =====================================
+      // AUTOMATIC TWISTED SCHEDULING
+      // =====================================
+
+      const publishedAt = new Date();
+
+      const votingEndsAt = new Date(
+        publishedAt.getTime() + 48 * 60 * 60 * 1000
+      );
+
+      const nextEpisodeExpectedAt = new Date(
+        publishedAt.getTime() + 72 * 60 * 60 * 1000
+      );
+
+      // =====================================
+      // OPEN A FRESH VOTING ROUND
+      // =====================================
 
       draft.status = "voting";
+
+      draft.publishedAt = publishedAt;
+
+      draft.votingEndsAt = votingEndsAt;
+
+      draft.nextEpisodeExpectedAt =
+        nextEpisodeExpectedAt;
 
       draft.voters = [];
 
@@ -1221,8 +1244,14 @@ router.post(
       return res.json({
         success: true,
         message:
-          "Episode published. Community voting is now open.",
+          "Episode published. Voting is open for 48 hours. The next episode is expected in 72 hours.",
         story: publicStory(draft),
+        schedule: {
+          publishedAt: draft.publishedAt,
+          votingEndsAt: draft.votingEndsAt,
+          nextEpisodeExpectedAt:
+            draft.nextEpisodeExpectedAt,
+        },
       });
 
     } catch (error) {
@@ -1245,5 +1274,6 @@ router.post(
     }
   }
 );
+
 
 module.exports = router;

@@ -1814,3 +1814,37 @@ p.notice[role="status"],
     width: 100%;
   }
 }
+/* DISCUSSION SUBMIT AND LOGIN BUTTONS */
+
+.discussion-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 20px;
+  border: 1px solid #ff3b5c;
+  border-radius: 8px;
+  background: #ff3b5c;
+  color: #ffffff;
+  font-family: "DM Sans", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.discussion-submit:hover:not(:disabled) {
+  background: #ff2449;
+  border-color: #ff2449;
+  transform: translateY(-2px);
+}
+
+.discussion-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.discussion-submit:focus-visible {
+  outline: 2px solid #ff8294;
+  outline-offset: 3px;
+}

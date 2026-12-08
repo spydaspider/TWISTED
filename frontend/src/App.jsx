@@ -4,6 +4,7 @@ import "./App.css";
 import Admin from "./Admin";
 import ReaderAccount from "./ReaderAccount";
 import DiscussionSection from "./DiscussionSection";
+import ScheduleCountdowns from "./ScheduleCountdowns";
 
 const API_URL = "http://localhost:5000/api";
 
@@ -798,7 +799,13 @@ function PublicApp() {
             </div>
           </div>
         )}
-
+                 {!loading && story && (
+          <ScheduleCountdowns
+            story={story}
+            runoffActive={runoffActive}
+            hasNextEpisode={Boolean(nextEpisode)}
+          />
+        )}
         <div className="story-layout">
           <article className="story-card">
             {loading ? (

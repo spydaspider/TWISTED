@@ -3,24 +3,43 @@ const mongoose = require("mongoose");
 
 const choiceSchema = new mongoose.Schema(
   {
-    id: { type: String, required: true },
-    title: { type: String, required: true },
-    votes: { type: Number, default: 0, min: 0 },
+    id: {
+      type: String,
+      required: true,
+    },
+    title: {
+      type: String,
+      required: true,
+    },
+    votes: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   { _id: false }
 );
 
 const voterSchema = new mongoose.Schema(
   {
-    voterId: { type: String, required: true },
-    choiceId: { type: String, required: true },
+    voterId: {
+      type: String,
+      required: true,
+    },
+    choiceId: {
+      type: String,
+      required: true,
+    },
   },
   { _id: false }
 );
 
 const storySchema = new mongoose.Schema(
   {
-    // Story identification
+    // =====================================
+    // STORY IDENTIFICATION
+    // =====================================
+
     slug: {
       type: String,
       required: true,
@@ -28,45 +47,37 @@ const storySchema = new mongoose.Schema(
       index: true,
     },
 
-    // Groups episodes belonging to the same continuing story.
     seriesSlug: {
       type: String,
       index: true,
     },
 
-    // Total number of episodes planned for this series.
-    // Defaults to 8, but administrators can change it.
     plannedEpisodes: {
       type: Number,
       default: 8,
       min: 1,
     },
 
-    // Identifies whether this episode is the series finale.
     isFinale: {
       type: Boolean,
       default: false,
     },
 
-    // Indicates whether the entire series has ended.
     seriesCompleted: {
       type: Boolean,
       default: false,
     },
 
-    // Date and time the series was completed.
     seriesCompletedAt: {
       type: Date,
       default: null,
     },
 
-    // Links this episode to the previous episode.
     previousEpisodeSlug: {
       type: String,
       default: null,
     },
 
-    // Records the winning choice that inspired this episode.
     basedOnChoiceId: {
       type: String,
       default: null,
@@ -76,6 +87,10 @@ const storySchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+
+    // =====================================
+    // EPISODE DETAILS
+    // =====================================
 
     title: {
       type: String,
@@ -93,27 +108,52 @@ const storySchema = new mongoose.Schema(
       min: 1,
     },
 
-    // "draft" means unpublished; "voting" means published and open;
-    // "completed" means the voting round has closed.
+    description: {
+      type: String,
+      required: true,
+    },
+
+    content: {
+      type: String,
+      default: "",
+    },
+
+    // =====================================
+    // PUBLICATION STATUS
+    // =====================================
+
     status: {
       type: String,
       enum: ["draft", "voting", "completed"],
       default: "draft",
     },
 
-    // Short summary shown to readers.
-    description: {
-      type: String,
-      required: true,
+    // =====================================
+    // PUBLICATION AND VOTING SCHEDULE
+    // =====================================
+
+    publishedAt: {
+      type: Date,
+      default: null,
     },
 
-    // Full story text for the episode.
-    content: {
-      type: String,
-      default: "",
+    // Original voting closes 48 hours after publication.
+    votingEndsAt: {
+      type: Date,
+      default: null,
     },
 
-    // Original voting round.
+    // Expected next episode publication is 72 hours
+    // after the current episode is published.
+    nextEpisodeExpectedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // =====================================
+    // ORIGINAL VOTING ROUND
+    // =====================================
+
     choices: {
       type: [choiceSchema],
       default: [],
@@ -134,7 +174,10 @@ const storySchema = new mongoose.Schema(
       default: [],
     },
 
-    // Separate runoff round.
+    // =====================================
+    // RUNOFF VOTING ROUND
+    // =====================================
+
     runoffStatus: {
       type: String,
       enum: ["not_started", "voting", "completed"],

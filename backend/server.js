@@ -26,6 +26,14 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // =====================================
+// VOTING SCHEDULE SETTINGS
+// =====================================
+
+const VOTING_DURATION_HOURS = 48;
+const NEXT_EPISODE_DURATION_HOURS = 72;
+const VOTING_CHECK_INTERVAL_MS = 15000;
+
+// =====================================
 // MIDDLEWARE
 // =====================================
 
@@ -170,13 +178,22 @@ app.use("/api/admin", episodeRoutes);
 app.use("/api/auth", authRoutes);
 
 // =====================================
+// DISCUSSION ROUTES
+// =====================================
+
+app.use("/api/stories", discussionRoutes);
+
+// =====================================
 // INITIAL STORY
 // =====================================
-app.use("/api/stories", discussionRoutes);
+
 const initialStory = {
   slug: "the-message",
+  seriesSlug: "the-message",
+
   title: "THE MESSAGE",
   genre: "Psychological Thriller",
+
   episode: 1,
   status: "voting",
 
@@ -232,6 +249,18 @@ function buildVotingClosePipeline(
 ) {
   const choicesPath = `$${choicesField}`;
 
+  const totalVotes = {
+    $sum: {
+      $map: {
+        input: choicesPath,
+        as: "choice",
+        in: {
+          $ifNull: ["$$choice.votes", 0],
+        },
+      },
+    },
+  };
+
   const maxVotes = {
     $max: {
       $map: {
@@ -244,17 +273,24 @@ function buildVotingClosePipeline(
     },
   };
 
+  // If nobody voted, there is no winner and no tie.
   const topChoices = {
-    $filter: {
-      input: choicesPath,
-      as: "choice",
-      cond: {
-        $eq: [
-          { $ifNull: ["$$choice.votes", 0] },
-          maxVotes,
-        ],
+    $cond: [
+      { $gt: [totalVotes, 0] },
+      {
+        $filter: {
+          input: choicesPath,
+          as: "choice",
+          cond: {
+            $eq: [
+              { $ifNull: ["$$choice.votes", 0] },
+              maxVotes,
+            ],
+          },
+        },
       },
-    },
+      [],
+    ],
   };
 
   const topChoiceIds = {
@@ -291,13 +327,93 @@ function buildVotingClosePipeline(
 }
 
 // =====================================
+// AUTOMATIC VOTING DEADLINE PROCESSOR
+// =====================================
+
+let processingExpiredVotes = false;
+
+async function closeExpiredVotingRounds() {
+  if (processingExpiredVotes) {
+    return;
+  }
+
+  processingExpiredVotes = true;
+
+  try {
+    const now = new Date();
+
+    const expiredStories = await Story.find({
+      status: "voting",
+
+      votingEndsAt: {
+        $ne: null,
+        $lte: now,
+      },
+
+      runoffStatus: {
+        $ne: "voting",
+      },
+    })
+      .select("_id")
+      .lean();
+
+    for (const item of expiredStories) {
+      const closedStory = await Story.findOneAndUpdate(
+        {
+          _id: item._id,
+
+          status: "voting",
+
+          votingEndsAt: {
+            $ne: null,
+            $lte: now,
+          },
+
+          runoffStatus: {
+            $ne: "voting",
+          },
+        },
+        buildVotingClosePipeline(
+          "choices",
+          "status",
+          "winningChoiceId",
+          "tiedChoiceIds"
+        ),
+        {
+          new: true,
+          updatePipeline: true,
+        }
+      );
+
+      if (closedStory) {
+        console.log(
+          "Automatically closed voting:",
+          closedStory.slug,
+          "Winner:",
+          closedStory.winningChoiceId || "No winner / tie"
+        );
+      }
+    }
+  } catch (error) {
+    console.error(
+      "Automatic voting closure error:",
+      error
+    );
+  } finally {
+    processingExpiredVotes = false;
+  }
+}
+
+// =====================================
 // DATABASE SEEDING
 // Does not overwrite existing stories.
 // =====================================
 
 async function seedInitialStory() {
   await Story.updateOne(
-    { slug: initialStory.slug },
+    {
+      slug: initialStory.slug,
+    },
     {
       $setOnInsert: initialStory,
     },
@@ -307,6 +423,60 @@ async function seedInitialStory() {
   );
 
   console.log("Initial story is ready");
+}
+
+// =====================================
+// INITIALISE MISSING VOTING SCHEDULES
+// =====================================
+
+async function initializeMissingVotingSchedules() {
+  const stories = await Story.find({
+    status: "voting",
+
+    $or: [
+      { votingEndsAt: null },
+      { votingEndsAt: { $exists: false } },
+    ],
+  })
+    .select("_id")
+    .lean();
+
+  for (const item of stories) {
+    const publishedAt = new Date();
+
+    const votingEndsAt = new Date(
+      publishedAt.getTime() +
+        VOTING_DURATION_HOURS * 60 * 60 * 1000
+    );
+
+    const nextEpisodeExpectedAt = new Date(
+      publishedAt.getTime() +
+        NEXT_EPISODE_DURATION_HOURS * 60 * 60 * 1000
+    );
+
+    await Story.updateOne(
+      {
+        _id: item._id,
+        status: "voting",
+
+        $or: [
+          { votingEndsAt: null },
+          { votingEndsAt: { $exists: false } },
+        ],
+      },
+      {
+        $set: {
+          publishedAt,
+          votingEndsAt,
+          nextEpisodeExpectedAt,
+        },
+      }
+    );
+  }
+
+  console.log(
+    `Voting schedules initialised for ${stories.length} existing episode(s).`
+  );
 }
 
 // =====================================
@@ -328,6 +498,7 @@ app.get("/api/health", (req, res) => {
   res.json({
     success: true,
     message: "TWISTED backend is running",
+
     database:
       mongoose.connection.readyState === 1
         ? "connected"
@@ -352,6 +523,7 @@ app.get("/api/stories", async (req, res) => {
 
     return res.json({
       success: true,
+
       stories: stories.map((story) => ({
         ...story,
         id: story.slug,
@@ -389,6 +561,7 @@ app.get("/api/stories/:slug", async (req, res) => {
 
     return res.json({
       success: true,
+
       story: {
         ...story,
         id: story.slug,
@@ -461,6 +634,7 @@ app.post(
             _id: story._id,
             runoffStatus: "voting",
             "runoffChoices.id": choiceId,
+
             runoffVoters: {
               $not: {
                 $elemMatch: {
@@ -476,17 +650,20 @@ app.post(
                 choiceId,
               },
             },
+
             $inc: {
               "runoffChoices.$[selected].votes": 1,
             },
           },
           {
             new: true,
+
             arrayFilters: [
               {
                 "selected.id": choiceId,
               },
             ],
+
             runValidators: true,
           }
         );
@@ -524,6 +701,28 @@ app.post(
         });
       }
 
+      if (!story.votingEndsAt) {
+        return res.status(409).json({
+          success: false,
+          message:
+            "The voting schedule has not been configured for this episode.",
+        });
+      }
+
+      // Reject a vote after the deadline.
+
+      if (
+        new Date(story.votingEndsAt).getTime() <= Date.now()
+      ) {
+        await closeExpiredVotingRounds();
+
+        return res.status(409).json({
+          success: false,
+          message:
+            "The voting deadline has passed. Voting is now closed.",
+        });
+      }
+
       const selectedChoice = (
         story.choices || []
       ).find((choice) => choice.id === choiceId);
@@ -535,11 +734,22 @@ app.post(
         });
       }
 
+      // Check the deadline again inside the atomic update.
+      // This prevents a vote from being recorded if the
+      // deadline passes between the first check and update.
+
       const updatedStory = await Story.findOneAndUpdate(
         {
           _id: story._id,
+
           status: "voting",
+
+          votingEndsAt: {
+            $gt: new Date(),
+          },
+
           "choices.id": choiceId,
+
           voters: {
             $not: {
               $elemMatch: {
@@ -555,17 +765,20 @@ app.post(
               choiceId,
             },
           },
+
           $inc: {
             "choices.$[selected].votes": 1,
           },
         },
         {
           new: true,
+
           arrayFilters: [
             {
               "selected.id": choiceId,
             },
           ],
+
           runValidators: true,
         }
       );
@@ -574,7 +787,7 @@ app.post(
         return res.status(409).json({
           success: false,
           message:
-            "You have already voted, or original voting has closed.",
+            "You have already voted, or the voting deadline has passed and voting is closed.",
         });
       }
 
@@ -603,7 +816,7 @@ app.post(
 
 // =====================================
 // CLOSE ORIGINAL VOTING
-// ATOMIC UPDATE
+// ADMIN ONLY
 // =====================================
 
 app.post(
@@ -634,21 +847,9 @@ app.post(
         });
       }
 
-      const currentTotal = currentStory.choices.reduce(
-        (total, choice) => total + choice.votes,
-        0
-      );
-
-      if (currentTotal === 0) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "At least one vote is required before closing.",
-        });
-      }
-
-      // Mongoose requires updatePipeline: true
-      // when the update argument is an aggregation pipeline.
+      // Admins can still manually close voting.
+      // This also allows an admin to close a round
+      // that received no votes.
 
       const story = await Story.findOneAndUpdate(
         {
@@ -675,7 +876,7 @@ app.post(
       }
 
       const totalVotes = story.choices.reduce(
-        (total, choice) => total + choice.votes,
+        (total, choice) => total + (choice.votes || 0),
         0
       );
 
@@ -686,15 +887,27 @@ app.post(
         : null;
 
       const tiedChoices = story.choices.filter(
-        (choice) => story.tiedChoiceIds.includes(choice.id)
+        (choice) =>
+          (story.tiedChoiceIds || []).includes(choice.id)
       );
+
+      let message;
+
+      if (winningChoice) {
+        message =
+          "Voting closed. The winning choice has been selected.";
+      } else if (totalVotes === 0) {
+        message =
+          "Voting closed. No votes were recorded.";
+      } else {
+        message =
+          "Voting closed. The result is a tie.";
+      }
 
       return res.json({
         success: true,
 
-        message: winningChoice
-          ? "Voting closed. The winning choice has been selected."
-          : "Voting closed. The result is a tie.",
+        message,
 
         totalVotes,
 
@@ -790,8 +1003,6 @@ app.post(
         });
       }
 
-      // Build runoff choices from the original tied choices.
-
       const runoffChoicesExpression = {
         $map: {
           input: {
@@ -806,7 +1017,9 @@ app.post(
               },
             },
           },
+
           as: "choice",
+
           in: {
             id: "$$choice.id",
             title: "$$choice.title",
@@ -814,8 +1027,6 @@ app.post(
           },
         },
       };
-
-      // Only one request can change not_started to voting.
 
       const story = await Story.findOneAndUpdate(
         {
@@ -898,18 +1109,6 @@ app.post(
         });
       }
 
-      const currentTotal = currentStory.runoffChoices.reduce(
-        (total, choice) => total + choice.votes,
-        0
-      );
-
-      if (currentTotal === 0) {
-        return res.status(400).json({
-          success: false,
-          message: "At least one runoff vote is required.",
-        });
-      }
-
       const story = await Story.findOneAndUpdate(
         {
           slug: req.params.slug,
@@ -935,7 +1134,7 @@ app.post(
       }
 
       const totalVotes = story.runoffChoices.reduce(
-        (total, choice) => total + choice.votes,
+        (total, choice) => total + (choice.votes || 0),
         0
       );
 
@@ -948,15 +1147,26 @@ app.post(
 
       const tiedChoices = story.runoffChoices.filter(
         (choice) =>
-          story.runoffTiedChoiceIds.includes(choice.id)
+          (story.runoffTiedChoiceIds || []).includes(choice.id)
       );
+
+      let message;
+
+      if (winningChoice) {
+        message =
+          "Runoff closed. The official story direction has been selected.";
+      } else if (totalVotes === 0) {
+        message =
+          "Runoff closed. No votes were recorded.";
+      } else {
+        message =
+          "The runoff also ended in a tie. Another tie-resolution step is needed.";
+      }
 
       return res.json({
         success: true,
 
-        message: winningChoice
-          ? "Runoff closed. The official story direction has been selected."
-          : "The runoff also ended in a tie. Another tie-resolution step is needed.",
+        message,
 
         totalVotes,
 
@@ -1049,6 +1259,7 @@ app.post("/api/admin/stories", async (req, res) => {
       choices.length !== 3 ||
       choices.some(
         (choice) =>
+          !choice ||
           typeof choice.title !== "string" ||
           !choice.title.trim()
       )
@@ -1115,6 +1326,20 @@ app.post("/api/admin/stories", async (req, res) => {
       };
     });
 
+    // Create the first episode schedule.
+
+    const publishedAt = new Date();
+
+    const votingEndsAt = new Date(
+      publishedAt.getTime() +
+        VOTING_DURATION_HOURS * 60 * 60 * 1000
+    );
+
+    const nextEpisodeExpectedAt = new Date(
+      publishedAt.getTime() +
+        NEXT_EPISODE_DURATION_HOURS * 60 * 60 * 1000
+    );
+
     // Create the first episode and its independent series.
 
     const newStory = await Story.create({
@@ -1142,6 +1367,10 @@ app.post("/api/admin/stories", async (req, res) => {
 
       status: "voting",
 
+      publishedAt,
+      votingEndsAt,
+      nextEpisodeExpectedAt,
+
       choices: formattedChoices,
 
       voters: [],
@@ -1160,7 +1389,10 @@ app.post("/api/admin/stories", async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: "New story created successfully. Episode 1 is now open for voting.",
+
+      message:
+        "New story created successfully. Episode 1 is now open for voting.",
+
       story: publicStory(newStory),
     });
   } catch (error) {
@@ -1210,9 +1442,20 @@ async function startServer() {
 
     await seedInitialStory();
 
+    // Initialise missing deadlines for existing episodes.
+    await initializeMissingVotingSchedules();
+
+    // Check expired rounds every 15 seconds.
+    setInterval(() => {
+      closeExpiredVotingRounds();
+    }, VOTING_CHECK_INTERVAL_MS);
+
+    // Also check immediately when the server starts.
+    await closeExpiredVotingRounds();
+
     app.listen(PORT, () => {
       console.log(
-        `TWISTED API running at http://localhost:${PORT}`
+        `TWISTED API is running on port ${PORT}`
       );
     });
   } catch (error) {
