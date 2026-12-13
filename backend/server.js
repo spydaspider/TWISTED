@@ -37,13 +37,29 @@ const VOTING_CHECK_INTERVAL_MS = 15000;
 // MIDDLEWARE
 // =====================================
 
+
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://localhost:5174",
+  process.env.FRONTEND_URL,
+].filter(Boolean);
+
 app.use(
   cors({
-    origin: [
-      "http://localhost:5173",
-      "http://localhost:5174",
-    ],
+    origin: (origin, callback) => {
+      // Allow requests without an Origin header,
+      // such as Postman and server-to-server requests.
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(
+        new Error("This origin is not allowed by CORS.")
+      );
+    },
+
     credentials: true,
+
     methods: [
       "GET",
       "POST",
@@ -52,6 +68,7 @@ app.use(
       "DELETE",
       "OPTIONS",
     ],
+
     allowedHeaders: [
       "Content-Type",
       "X-Twisted-Admin-Action",
@@ -59,6 +76,7 @@ app.use(
     ],
   })
 );
+
 
 app.use(express.json({ limit: "50kb" }));
 

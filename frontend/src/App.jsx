@@ -6,7 +6,8 @@ import ReaderAccount from "./ReaderAccount";
 import DiscussionSection from "./DiscussionSection";
 import ScheduleCountdowns from "./ScheduleCountdowns";
 
-const API_URL = "http://localhost:5000/api";
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 function getChoiceLetter(index) {
   return String.fromCharCode(65 + index);

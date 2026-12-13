@@ -201,12 +201,13 @@ function setAdminCookie(res, secret) {
   const session = createSession(secret);
 
   res.cookie(COOKIE_NAME, session, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/api",
-    maxAge: SESSION_DURATION,
-  });
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite:
+    process.env.NODE_ENV === "production" ? "none" : "lax",
+  path: "/api",
+  maxAge: SESSION_DURATION,
+});
 }
 
 // =====================================
@@ -215,11 +216,12 @@ function setAdminCookie(res, secret) {
 
 function clearAdminCookie(res) {
   res.clearCookie(COOKIE_NAME, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/api",
-  });
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite:
+    process.env.NODE_ENV === "production" ? "none" : "lax",
+  path: "/api",
+});
 }
 
 // =====================================

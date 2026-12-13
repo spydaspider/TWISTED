@@ -111,13 +111,13 @@ function setReaderCookie(res, user) {
 
   const isProduction = process.env.NODE_ENV === "production";
 
-  res.cookie(COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_DURATION,
-  });
+ res.cookie(COOKIE_NAME, token, {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: isProduction ? "none" : "lax",
+  path: "/",
+  maxAge: SESSION_DURATION,
+});
 }
 
 function clearReaderCookie(res) {
