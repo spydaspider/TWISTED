@@ -1,6 +1,9 @@
-
 {
   "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://twisted-backend-kepa.onrender.com/api/:path*"
+    },
     {
       "source": "/(.*)",
       "destination": "/"
